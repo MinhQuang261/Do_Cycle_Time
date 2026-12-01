@@ -1,6 +1,6 @@
 // Service worker: cho phép cài như app và chạy khi mất mạng.
 // Khi sửa index.html, tăng số phiên bản dưới đây để máy người dùng nhận bản mới.
-const V = 'do-ct-v2';
+const V = 'do-ct-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 
 self.addEventListener('install', e => {

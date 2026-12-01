@@ -394,7 +394,7 @@ function renderLists(){
   if(sts.includes(sel))E.exSt.value=sel;
 }
 let toastT=0,undoFn=null;
-function toast(msg,undo){E.toastTxt.textContent=msg;undoFn=undo||null;E.toastBtn.hidden=!undo;E.toast.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{E.toast.hidden=true;undoFn=null},6000)}
+function toast(msg,undo,ms){E.toastTxt.textContent=msg;undoFn=undo||null;E.toastBtn.hidden=!undo;E.toast.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{E.toast.hidden=true;undoFn=null},ms||6000)}
 function flash(msg){toast(msg)}
 
 /* ---------- events ---------- */
@@ -847,12 +847,17 @@ twoStep(E.bClrVid,E.bClrVid.textContent,async()=>{try{await IDB.clear()}catch(e)
 let instEvt=null;
 const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEvt=e;E.bInstall.hidden=false});
-addEventListener('appinstalled',()=>{E.bInstall.hidden=true});
-if(isIOS&&!standalone&&location.protocol==='https:')E.bInstall.hidden=false;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEvt=e});
+addEventListener('appinstalled',()=>{E.bInstall.hidden=true;toast('Đã cài app. Lần sau mở từ biểu tượng "Đo CT", không cần mạng.')});
+if(!standalone)E.bInstall.hidden=false;
+const ua=navigator.userAgent,isAndroid=/android/i.test(ua),isEdge=/edg\//i.test(ua);
 E.bInstall.onclick=async()=>{
-  if(instEvt){instEvt.prompt();try{await instEvt.userChoice}catch(e){}instEvt=null;E.bInstall.hidden=true}
-  else toast('Trên iPhone: bấm nút Chia sẻ của Safari, chọn "Thêm vào MH chính".');
+  if(instEvt){instEvt.prompt();try{const c=await instEvt.userChoice;if(c&&c.outcome==='accepted')E.bInstall.hidden=true}catch(e){}instEvt=null;return}
+  const msg=isIOS?'iPhone/iPad: mở trang bằng Safari, bấm nút Chia sẻ (ô vuông có mũi tên lên), chọn "Thêm vào MH chính".'
+    :isAndroid?'Android: bấm menu ⋮ góc trên của Chrome, chọn "Cài đặt ứng dụng" hoặc "Thêm vào màn hình chính".'
+    :isEdge?'Edge: bấm menu ··· góc trên bên phải, chọn "Ứng dụng" → "Cài đặt trang web này dưới dạng ứng dụng". Nếu chưa có mục này, tải lại trang (F5) rồi thử lại.'
+    :'Chrome: bấm biểu tượng cài đặt ở cuối thanh địa chỉ, hoặc menu ⋮ → "Truyền, lưu và chia sẻ" → "Cài đặt trang dưới dạng ứng dụng". Nếu chưa có, tải lại trang (F5) rồi thử lại.';
+  toast(msg,null,14000);
 };
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 refreshVids();
