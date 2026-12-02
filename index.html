@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#FFC400">
 <title>Đo CT trạm</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Đo CT">
@@ -144,6 +144,13 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 .mrow span{margin-right:auto;font-size:14px;overflow-wrap:anywhere}
 .mrow button{min-height:44px;border-radius:8px;padding:0 16px;font-weight:700;cursor:pointer;border:2px solid var(--ink);background:var(--bg)}
 .mrow .pri{background:var(--goB);border-color:var(--goB);color:#fff}
+.iab{background:#141414;color:#fff;padding:14px max(4vw,14px);display:grid;gap:10px;border-bottom:6px solid var(--y)}
+.iab p{margin:0;font-size:16px;max-width:70ch}.iab b{color:var(--y)}
+.iabBtns{display:flex;flex-wrap:wrap;gap:8px}
+.iabBtns a,.iabBtns button{min-height:44px;border-radius:8px;padding:0 14px;font-weight:700;display:inline-flex;align-items:center;cursor:pointer;border:2px solid #fff;background:transparent;color:#fff;text-decoration:none}
+.iabBtns .iabGo{background:var(--y);color:#141414;border-color:var(--y)}
+.iab[hidden],.iabBtns [hidden]{display:none}
+#diag{margin:8px 0 0;padding-left:18px;font-size:14px}#diag li{margin-bottom:3px;overflow-wrap:anywhere}#diag b{font-weight:700}
 .chip.inst{cursor:pointer;background:var(--y);color:#141414;border-color:#141414}
 .chip[hidden]{display:none}
 @media(max-width:960px){.main{grid-template-columns:minmax(0,1fr)}.ex .wrap{grid-template-columns:minmax(0,1fr)}}
@@ -151,6 +158,10 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 </style>
 </head>
 <body>
+<div id="iab" class="iab" hidden role="alert">
+  <p id="iabTxt"></p>
+  <div class="iabBtns"><a id="iabOpen" class="iabGo" hidden>Mở bằng Chrome</a><button id="iabCopy" type="button">Sao chép link</button><button id="iabX" type="button" aria-label="Đóng">Đóng</button></div>
+</div>
 <header class="top">
   <div class="brand"><b>CT</b><h1>Đo Cycle Time</h1></div>
   <label class="fld">Dự án<input id="project" list="projList" autocomplete="off"></label>
@@ -237,6 +248,10 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
         <button class="danger" id="bClrImp" type="button">Xóa dữ liệu đã gộp từ file</button>
         <button class="danger" id="bClrVid" type="button">Xóa video đã quay trên máy</button>
         <button class="danger" id="bClrAll" type="button">Xóa toàn bộ dữ liệu của tôi</button>
+      </details>
+      <details id="diagBox">
+        <summary>Kiểm tra thiết bị (chụp màn hình phần này khi báo lỗi)</summary>
+        <ul id="diag"></ul>
       </details>
     </div>
   </div>
@@ -741,7 +756,7 @@ async function camOn(){
     E.vidOn.checked=false;camMsg(location.protocol==='https:'?'Trình duyệt này chưa hỗ trợ quay video. Hãy dùng Chrome (Android, máy tính) hoặc Safari (iPhone) bản mới.':'Muốn quay video, hãy mở phần mềm bằng đường link https (GitHub Pages), không mở trực tiếp file.');return}
   camMsg('Đang mở camera…');
   try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},audio:false})}
-  catch(e){E.vidOn.checked=false;cam=null;camMsg(e&&e.name==='NotAllowedError'?'Chưa được phép dùng camera. Hãy cho phép camera cho trang này trong cài đặt trình duyệt rồi bật lại.':'Không mở được camera: '+(e&&(e.message||e.name)));return}
+  catch(e){E.vidOn.checked=false;cam=null;if(inApp){camMsg('Trình duyệt bên trong '+inApp+' không cho dùng camera. Hãy mở trang bằng '+(isIOS?'Safari':'Chrome')+'.');showIab(true);return}camMsg(e&&e.name==='NotAllowedError'?'Chưa được phép dùng camera. Hãy cho phép camera cho trang này trong cài đặt trình duyệt rồi bật lại.':'Không mở được camera: '+(e&&(e.message||e.name)));return}
   if(!E.vidOn.checked){cam.getTracks().forEach(t=>t.stop());cam=null;camMsg('');return}
   E.camVid.srcObject=cam;try{await E.camVid.play()}catch(e){}
   recMime=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(t=>{try{return MediaRecorder.isTypeSupported(t)}catch(e){return false}})||'';
@@ -820,18 +835,31 @@ E.vClose.onclick=closeVideo;
 E.vModal.addEventListener('click',e=>{if(e.target===E.vModal)closeVideo()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!E.vModal.hidden){e.stopImmediatePropagation();closeVideo()}},true);
 async function giveVideos(items){
-  const files=items.map(x=>new File([x.blob],x.name,{type:x.blob.type||'video/mp4'}));
-  const touch=matchMedia('(pointer:coarse)').matches;
-  if(touch&&navigator.canShare&&navigator.canShare({files})){
-    try{await navigator.share({files});return 'ok'}catch(e){if(e&&e.name==='AbortError')return 'cancel'}
+  if(inApp){toast('Trình duyệt bên trong '+inApp+' không lưu được video. Hãy mở trang bằng '+(isIOS?'Safari':'Chrome')+' (xem hướng dẫn ở đầu trang).',null,12000);showIab(true);return 'blocked'}
+  const files=items.map(x=>new File([x.blob],x.name,{type:(x.blob.type||'video/mp4').split(';')[0]}));
+  const touch=isIOS||isAndroid||matchMedia('(pointer:coarse)').matches;
+  let shareErr='';
+  if(touch&&navigator.share&&navigator.canShare){
+    let ok=false;try{ok=navigator.canShare({files})}catch(e){}
+    if(ok){
+      try{await navigator.share({files});lastVidErr='';return 'ok'}
+      catch(e){if(e&&e.name==='AbortError')return 'cancel';shareErr=(e&&e.name)||'lỗi'}
+    }else shareErr='không hỗ trợ chia sẻ file này';
+  }else if(touch)shareErr='trình duyệt không có chức năng chia sẻ';
+  if(isIOS&&standalone){   // iOS dạng app: tải file trực tiếp dễ treo màn hình, nên chỉ dùng bảng chia sẻ
+    lastVidErr='share:'+shareErr;
+    toast(items.length>1?'iPhone không chia sẻ được '+items.length+' video cùng lúc ('+shareErr+'). Hãy lưu từng video bằng nút ▶ Xem → Lưu video.':'Không mở được bảng chia sẻ ('+shareErr+'). Hãy cập nhật iOS, hoặc mở link bằng Safari (không mở từ biểu tượng app) để tải video.',null,12000);
+    return 'fail';
   }
-  for(const x of items){await saveFile(x.name,x.blob);await new Promise(r=>setTimeout(r,500))}
+  for(const x of items){await saveFile(x.name,x.blob);await new Promise(r=>setTimeout(r,600))}
+  lastVidErr=shareErr?'share:'+shareErr+' → tải trực tiếp':'';
+  toast(items.length>1?'Đã tải '+items.length+' video. Nếu trình duyệt hỏi "tải nhiều file", hãy chọn Cho phép. Video nằm trong thư mục Tải xuống (Download).':(isIOS?'iPhone: bấm "Tải về" nếu được hỏi. Video nằm trong app Tệp (Files) → Tải về.':'Đã tải video vào thư mục Tải xuống (Download).'),null,9000);
   return 'ok';
 }
-E.vSave.onclick=()=>{if(shown)giveVideos([shown]).catch(e=>toast('Không lưu được: '+(e.message||e)))};
+E.vSave.onclick=()=>{if(shown)giveVideos([shown]).catch(e=>{lastVidErr=(e&&(e.name+': '+e.message))||String(e);toast('Không lưu được video: '+lastVidErr,null,10000)})};
 let prepared=null;
 E.bVids.onclick=async()=>{
-  if(prepared){const p=prepared;prepared=null;E.bVids.textContent='Lưu video của khoảng ngày này';try{await giveVideos(p)}catch(e){toast('Không lưu được: '+(e.message||e))}return}
+  if(prepared){const p=prepared;prepared=null;E.bVids.textContent='Lưu video của khoảng ngày này';try{await giveVideos(p)}catch(e){lastVidErr=(e&&(e.name+': '+e.message))||String(e);toast('Không lưu được video: '+lastVidErr,null,10000)}return}
   let from=E.exFrom.value||viewDate,to=E.exTo.value||from;if(to<from)[from,to]=[to,from];
   const st=E.exSt.value;
   const ids=all().filter(r=>inProj(r)&&r.date>=from&&r.date<=to&&(!st||r.station===st)&&vidKeys.has(r.id)).map(r=>r.id);
@@ -844,21 +872,46 @@ E.bVids.onclick=async()=>{
 twoStep(E.bClrVid,E.bClrVid.textContent,async()=>{try{await IDB.clear()}catch(e){}for(const r of S.records)if(r.device===S.device)delete r.video;save();refreshVids();toast('Đã xóa video trên máy này')});
 
 /* cài như app */
-let instEvt=null;
-const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let instEvt=null,lastVidErr='';
+const ua=navigator.userAgent,isAndroid=/android/i.test(ua),isEdge=/edg\//i.test(ua);
+const isIOS=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEvt=e});
+const inApp=(()=>{const L=[[/Zalo/i,'Zalo'],[/FBAN|FBAV|FB_IAB|FBIOS/i,'Facebook / Messenger'],[/Instagram/i,'Instagram'],[/musical_ly|Bytedance|TikTok/i,'TikTok'],[/Line\//i,'LINE'],[/MicroMessenger/i,'WeChat'],[/Telegram/i,'Telegram'],[/GSA\//i,'Google App']];for(const [re,n] of L)if(re.test(ua))return n;if(isAndroid&&/; wv\)/.test(ua))return 'một ứng dụng khác';return ''})();
+function showIab(force){
+  if(!inApp)return;
+  try{if(!force&&sessionStorage.getItem('iabX'))return}catch(e){}
+  $('#iabTxt').innerHTML='Bạn đang mở trang trong trình duyệt của <b>'+esc(inApp)+'</b>. Trình duyệt này <b>không cài được app và không lưu được video</b>. '+(isAndroid?'Bấm <b>Mở bằng Chrome</b> bên dưới (hoặc menu ⋮ → "Mở bằng trình duyệt").':'Bấm nút ··· hoặc biểu tượng la bàn ở góc màn hình, chọn <b>Mở bằng Safari</b>. Hoặc bấm Sao chép link rồi dán vào Safari.');
+  if(isAndroid){const a=$('#iabOpen');a.href='intent://'+location.host+location.pathname+location.search+'#Intent;scheme=https;package=com.android.chrome;end';a.hidden=false}
+  $('#iab').hidden=false;
+}
+$('#iabX').onclick=()=>{$('#iab').hidden=true;try{sessionStorage.setItem('iabX','1')}catch(e){}};
+$('#iabCopy').onclick=async()=>{const u=location.href.split('#')[0];try{await navigator.clipboard.writeText(u);toast('Đã sao chép link. Mở '+(isIOS?'Safari':'Chrome')+' và dán vào thanh địa chỉ.')}catch(e){toast('Link: '+u,null,15000)}};
+showIab(false);
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEvt=e;renderDiag()});
 addEventListener('appinstalled',()=>{E.bInstall.hidden=true;toast('Đã cài app. Lần sau mở từ biểu tượng "Đo CT", không cần mạng.')});
 if(!standalone)E.bInstall.hidden=false;
-const ua=navigator.userAgent,isAndroid=/android/i.test(ua),isEdge=/edg\//i.test(ua);
 E.bInstall.onclick=async()=>{
-  if(instEvt){instEvt.prompt();try{const c=await instEvt.userChoice;if(c&&c.outcome==='accepted')E.bInstall.hidden=true}catch(e){}instEvt=null;return}
-  const msg=isIOS?'iPhone/iPad: mở trang bằng Safari, bấm nút Chia sẻ (ô vuông có mũi tên lên), chọn "Thêm vào MH chính".'
-    :isAndroid?'Android: bấm menu ⋮ góc trên của Chrome, chọn "Cài đặt ứng dụng" hoặc "Thêm vào màn hình chính".'
+  if(inApp){showIab(true);scrollTo({top:0,behavior:'smooth'});toast('Không cài được app trong trình duyệt của '+inApp+'. Hãy mở trang bằng '+(isIOS?'Safari':'Chrome')+' trước.',null,10000);return}
+  if(instEvt){try{instEvt.prompt();const c=await instEvt.userChoice;if(c&&c.outcome==='accepted')E.bInstall.hidden=true}catch(e){}instEvt=null;return}
+  const iosNotSafari=isIOS&&/CriOS|FxiOS|EdgiOS|OPiOS|CocCoc/i.test(ua);
+  const msg=isIOS?(iosNotSafari?'Trên iPhone nên cài bằng Safari: mở link bằng Safari, bấm nút Chia sẻ (ô vuông có mũi tên lên) ở thanh dưới, kéo xuống chọn "Thêm vào MH chính".':'Bấm nút Chia sẻ (ô vuông có mũi tên lên) ở thanh dưới của Safari, kéo xuống chọn "Thêm vào MH chính" rồi bấm Thêm.')
+    :isAndroid?(/SamsungBrowser/i.test(ua)?'Samsung Internet: bấm menu ≡ ở góc dưới, chọn "Thêm trang vào" → "Màn hình chờ".':'Chrome: bấm menu ⋮ ở góc trên bên phải, chọn "Thêm vào màn hình chính" (hoặc "Cài đặt ứng dụng") rồi chọn Cài đặt. Nếu đang dùng trình duyệt khác, hãy mở link bằng Chrome.')
     :isEdge?'Edge: bấm menu ··· góc trên bên phải, chọn "Ứng dụng" → "Cài đặt trang web này dưới dạng ứng dụng". Nếu chưa có mục này, tải lại trang (F5) rồi thử lại.'
     :'Chrome: bấm biểu tượng cài đặt ở cuối thanh địa chỉ, hoặc menu ⋮ → "Truyền, lưu và chia sẻ" → "Cài đặt trang dưới dạng ứng dụng". Nếu chưa có, tải lại trang (F5) rồi thử lại.';
-  toast(msg,null,14000);
+  toast(msg,null,16000);
 };
+async function renderDiag(){
+  const yn=b=>b?'có':'KHÔNG';
+  let sw='không';try{const r=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();sw=r&&r.active?'đang chạy':r?'đang cài':'chưa có'}catch(e){sw='lỗi'}
+  const mr=typeof MediaRecorder!=='undefined'?(['video/mp4;codecs=avc1','video/mp4','video/webm'].find(t=>{try{return MediaRecorder.isTypeSupported(t)}catch(e){return false}})||'không rõ'):'KHÔNG';
+  let shareMp4=false;try{shareMp4=!!(navigator.canShare&&navigator.canShare({files:[new File([new Blob(['x'])],'t.mp4',{type:'video/mp4'})]}))}catch(e){}
+  let mem='';try{const q=await navigator.storage.estimate();mem=Math.round((q.usage||0)/1048576)+' MB / '+Math.round((q.quota||0)/1048576)+' MB'}catch(e){mem='không rõ'}
+  const chk=async u=>{try{const r=await fetch(u,{cache:'no-store'});return r.ok?'có':'THIẾU ('+r.status+')'}catch(e){return 'không kiểm tra được (mất mạng?)'}};
+  const [fm,fi,fs]=await Promise.all([chk('manifest.webmanifest'),chk('icon-192.png'),chk('sw.js')]);
+  const L=[['File manifest.webmanifest trên web',fm],['File icon-192.png trên web',fi],['File sw.js trên web',fs],['Thiết bị',isIOS?'iPhone/iPad':isAndroid?'Android':'Máy tính'],['Mở trong app khác',inApp||'không'],['Đang chạy dạng app đã cài',yn(standalone)],['Link https',yn(location.protocol==='https:')],['Service worker (chạy offline)',sw],['Trình duyệt cho cài app tự động',yn(!!instEvt)],['Camera',yn(!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia))],['Ghi video',mr],['Chia sẻ file video',yn(shareMp4)],['Bộ nhớ đã dùng',mem],['Lỗi lưu video gần nhất',lastVidErr||'không'],['Trình duyệt',ua]];
+  $('#diag').innerHTML=L.map(([k,v])=>'<li>'+esc(k)+': <b>'+esc(v)+'</b></li>').join('');
+}
+$('#diagBox').addEventListener('toggle',renderDiag);
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 refreshVids();
 
